@@ -11,6 +11,14 @@ const read = (name) => readFile(new URL(name, rootURL), 'utf8');
 const files = Object.fromEntries(await Promise.all(
   ['index.html', 'style.css', 'app.js', 'data.js', 'package.json', '.nojekyll'].map(async (name) => [name, await read(name)]),
 ));
+const devDefault = '“Dev-chan 在线！TV Health 已经就绪，随时可点上方按钮体验~”';
+const rosDefault = '“Ros-chan：点下方任意卡片，帮你展开工程档案与仓库详情 ↙”';
+const rosCategoryLines = [
+  '“01 软件开发：TV Health 全栈演示与源码都在这~”',
+  '“02 Linux / ROS2：节点预留中，下个机器人项目就放这里！”',
+  '“03 硬件电路：STM32F4 + LabVIEW Modbus TCP 已就绪！”',
+  '“04 其他探索：收录了 3 个实用跨界小工具！”',
+];
 
 // Validate the actual generated markup, including balanced tags and nested anchors.
 // Data delimiters are escaped, so quoted attributes cannot introduce literal tags.
@@ -143,6 +151,28 @@ test('zero dependencies, external resource loads, CSS imports, or network calls'
   assert.equal(files['.nojekyll'], '');
 });
 
+test('mascot portraits are local images in compact static badges with accessible controls', async () => {
+  const html = files['index.html'];
+  for (const [name, alt, size, initialLine] of [
+    ['dev', '软件开发看板娘 Dev-chan', 84, devDefault],
+    ['ros', 'Linux 与 ROS2 看板娘 Ros-chan', 80, rosDefault],
+  ]) {
+    const path = `./assets/mascot-${name}.jpg`;
+    assert.ok(html.includes(`<img src="${path}" alt="${alt}" width="${size}" height="${size}">`));
+    const bytes = await readFile(new URL(path, rootURL));
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff], `${path} must be a real JPEG`);
+    assert.match(html, new RegExp(`<button[^>]*id="mascot-${name}"[^>]*type="button"[^>]*aria-label="[^"]+"[^>]*aria-controls="${name}-speech"`));
+    assert.ok(html.includes(`<p id="${name}-speech" aria-live="polite" aria-atomic="true">${initialLine}</p>`));
+  }
+  assert.match(html, /class="hero-actions"[\s\S]*?<\/div>\s*<div class="mascot-badge mascot-dev">/);
+  assert.match(html, /class="section-heading">\s*<div>[\s\S]*?<\/div>\s*<div class="mascot-badge mascot-ros">/);
+  assert.doesNotMatch(renderCards() + renderMatrix() + categories.map((category) => {
+    const details = renderDetails(category);
+    return details.heading + details.content;
+  }).join(''), /<img\b|mascot-/);
+  checkHTML(html);
+});
+
 test('static HTML, generated cards and all detail states have balanced, legal links', () => {
   checkHTML(files['index.html']);
   checkHTML(renderCards());
@@ -219,6 +249,7 @@ class FakeElement {
     this.attributes = {};
     this.listeners = {};
     this.innerHTML = '';
+    this.textContent = '';
     this.hidden = false;
   }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -232,7 +263,11 @@ function fixture({ saved = null, dark = false, storageThrows = false, reducedMot
   const selectors = Object.fromEntries([
     '#category-grid', '#category-details', '#detail-heading-content', '#detail-content',
     '#detail-title', '.close-details', '.theme-toggle', 'meta[name="theme-color"]', '#module-matrix',
+    '#mascot-dev', '#mascot-ros', '#dev-speech', '#ros-speech',
   ].map((selector) => [selector, new FakeElement()]));
+  for (const name of ['dev', 'ros']) {
+    selectors[`#${name}-speech`].textContent = files['index.html'].match(new RegExp(`<p id="${name}-speech"[^>]*>([^<]+)</p>`))[1];
+  }
   selectors['#category-details'].hidden = true;
   const toggles = categories.map(({ id }) => new FakeElement({ category: id }));
   const matrixToggles = categories.slice(1).map(({ id }) => new FakeElement({ category: id }));
@@ -255,6 +290,63 @@ function fixture({ saved = null, dark = false, storageThrows = false, reducedMot
   };
   return { root, selectors, toggles, matrixToggles, environment, preference, stored: () => stored };
 }
+
+test('Dev-chan cycles three lines and Ros-chan toggles a greeting without opening details', () => {
+  const { root, environment, selectors } = fixture();
+  initializePortal(root, environment);
+  const devSpeech = selectors['#dev-speech'];
+  const rosSpeech = selectors['#ros-speech'];
+  assert.equal(devSpeech.textContent, devDefault);
+  assert.equal(rosSpeech.textContent, rosDefault);
+  const devLines = new Set([devSpeech.textContent]);
+  for (let index = 0; index < 2; index++) {
+    selectors['#mascot-dev'].emit('click');
+    devLines.add(devSpeech.textContent);
+  }
+  assert.equal(devLines.size, 3);
+  assert.ok([...devLines].every((line) => /TV Health|全栈/.test(line)));
+  selectors['#mascot-dev'].emit('click');
+  assert.equal(devSpeech.textContent, devDefault);
+  selectors['#mascot-ros'].emit('click');
+  assert.match(rosSpeech.textContent, /收到你的招呼/);
+  selectors['#mascot-ros'].emit('click');
+  assert.equal(rosSpeech.textContent, rosDefault);
+  assert.equal(selectors['#category-details'].hidden, true);
+});
+
+test('catalogue and matrix details sync Ros-chan, greetings return to context, and every close restores the default', () => {
+  const { root, environment, selectors, toggles, matrixToggles } = fixture();
+  initializePortal(root, environment);
+  const speech = selectors['#ros-speech'];
+  for (const buttons of [toggles, matrixToggles]) {
+    for (const button of buttons) {
+      button.emit('click');
+      const index = categories.findIndex(({ id }) => id === button.dataset.category);
+      assert.equal(speech.textContent, rosCategoryLines[index]);
+      selectors['#mascot-ros'].emit('click');
+      assert.match(speech.textContent, /收到你的招呼/);
+      assert.equal(selectors['#category-details'].hidden, false);
+      assert.equal(button.attributes['aria-expanded'], 'true');
+      selectors['#mascot-ros'].emit('click');
+      assert.equal(speech.textContent, rosCategoryLines[index]);
+    }
+  }
+  for (const close of [
+    () => selectors['.close-details'].emit('click'),
+    () => root.emit('keydown', { key: 'Escape', preventDefault() {} }),
+    () => toggles[0].emit('click'),
+  ]) {
+    toggles[0].emit('click');
+    selectors['#mascot-ros'].emit('click');
+    close();
+    assert.equal(speech.textContent, rosDefault);
+    assert.equal(selectors['#category-details'].hidden, true);
+  }
+  selectors['#mascot-ros'].emit('click');
+  toggles[1].emit('click');
+  assert.equal(speech.textContent, rosCategoryLines[1]);
+  assert.equal(selectors['#dev-speech'].textContent, devDefault);
+});
 
 test('details switch categories, update aria-expanded, close with Escape and restore focus', () => {
   const { root, environment, toggles, selectors } = fixture({ reducedMotion: true });
@@ -329,9 +421,11 @@ test('invalid category controls do not replace an open detail panel', () => {
   initializePortal(root, environment);
   toggles[0].emit('click');
   const content = selectors['#detail-content'].innerHTML;
+  const speech = selectors['#ros-speech'].textContent;
   matrixToggles[0].dataset.category = 'unknown';
   matrixToggles[0].emit('click');
   assert.equal(selectors['#detail-content'].innerHTML, content);
+  assert.equal(selectors['#ros-speech'].textContent, speech);
   assert.equal(selectors['#category-details'].hidden, false);
   assert.equal(toggles[0].attributes['aria-expanded'], 'true');
 });
@@ -474,6 +568,28 @@ test('ticker overflow is contained locally and reduced motion disables animation
     assert.equal(cssAt('html', width, options)['scroll-behavior'], 'auto');
     assert.equal(cssAt('.card', width, options).transition, 'none');
   }
+});
+
+test('mascot stickers keep theme contrast, flexible bubbles and motion preferences across widths', () => {
+  for (const width of [320, 390, 768, 1440]) {
+    assert.equal(cssAt('.mascot-badge', width)['min-width'], '0');
+    assert.equal(cssAt('.mascot-badge', width).width, '100%');
+    assert.equal(cssAt('.speech-bubble', width)['min-width'], '0');
+    assert.equal(cssAt('.speech-bubble', width).background, 'var(--surface)');
+    assert.equal(cssAt('.speech-bubble', width).color, 'var(--ink)');
+    assert.equal(cssAt('.mascot-portrait', width).border, '2px solid var(--edge)');
+    assert.equal(cssAt('.mascot-portrait', width)['box-shadow'], '4px 4px 0 var(--shadow)');
+    assert.equal(cssAt('.section-heading', width)['flex-wrap'], 'wrap');
+    for (const selector of ['.mascot-portrait', '.mascot-portrait:hover', '.mascot-portrait:focus-visible']) {
+      const reduced = cssAt(selector, width, { reducedMotion: true });
+      assert.equal(reduced.transform, 'none');
+      assert.equal(reduced.transition, 'none');
+      assert.equal(reduced.animation, 'none');
+    }
+  }
+  assert.equal(cssAt('.mascot-dev', 1440)['--mascot-tilt'], '-3deg');
+  assert.equal(cssAt('.mascot-ros', 1440)['--mascot-tilt'], '2.5deg');
+  assert.equal(cssAt('.section-heading', 390)['flex-direction'], 'column');
 });
 
 test('engineering palette, hard edges and dark system fallback follow the design contract', () => {

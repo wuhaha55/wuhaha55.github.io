@@ -122,6 +122,36 @@ export function initializePortal(root, environment) {
   const panel = root.querySelector('#category-details');
   const toggles = [...root.querySelectorAll('.category-toggle')];
   let activeButton = null;
+  const devSpeech = root.querySelector('#dev-speech');
+  const rosSpeech = root.querySelector('#ros-speech');
+  const devLines = [
+    devSpeech.textContent,
+    '“代码编译成功，元气补给完成！来 TV Health 看看今天的健康数据吧~”',
+    '“从一个想法到全栈上线，Dev-chan 陪你把灵感写成可运行的系统！”',
+  ];
+  const rosDefault = rosSpeech.textContent;
+  const rosGreeting = '“收到你的招呼啦！护目镜就位，Ros-chan 陪你探索下一个工程~”';
+  const rosCategoryLines = {
+    software: '“01 软件开发：TV Health 全栈演示与源码都在这~”',
+    'linux-ros2': '“02 Linux / ROS2：节点预留中，下个机器人项目就放这里！”',
+    hardware: '“03 硬件电路：STM32F4 + LabVIEW Modbus TCP 已就绪！”',
+    other: '“04 其他探索：收录了 3 个实用跨界小工具！”',
+  };
+  let devLineIndex = 0;
+  let rosContext = rosDefault;
+
+  root.querySelector('#mascot-dev').addEventListener('click', () => {
+    devLineIndex = (devLineIndex + 1) % devLines.length;
+    devSpeech.textContent = devLines[devLineIndex];
+  });
+  root.querySelector('#mascot-ros').addEventListener('click', () => {
+    rosSpeech.textContent = rosSpeech.textContent === rosGreeting ? rosContext : rosGreeting;
+  });
+
+  function updateRosSpeech(categoryId) {
+    rosContext = rosCategoryLines[categoryId] ?? rosDefault;
+    rosSpeech.textContent = rosContext;
+  }
 
   function updateExpanded(categoryId = null) {
     toggles.forEach((button) => {
@@ -133,6 +163,7 @@ export function initializePortal(root, environment) {
     if (panel.hidden) return;
     panel.hidden = true;
     updateExpanded();
+    updateRosSpeech();
     activeButton?.focus({ preventScroll: true });
     activeButton = null;
   }
@@ -150,6 +181,7 @@ export function initializePortal(root, environment) {
       root.querySelector('#detail-content').innerHTML = details.content;
       activeButton = button;
       updateExpanded(category.id);
+      updateRosSpeech(category.id);
       panel.hidden = false;
       root.querySelector('#detail-title').focus({ preventScroll: true });
       panel.scrollIntoView({ behavior: environment.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' });
