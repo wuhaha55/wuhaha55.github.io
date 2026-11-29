@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { categories } from '../data.js';
 import {
-  escapeHTML, safeHref, renderCards, renderDetails, initializePortal, initializeTheme,
+  escapeHTML, safeHref, renderCards, renderDetails, renderMatrix, initializePortal, initializeTheme,
 } from '../app.js';
 
 const rootURL = new URL('../', import.meta.url);
@@ -49,6 +49,38 @@ test('all four engineering categories exist in the requested order', () => {
     assert.equal(new Set(category.projects.map(({ id }) => id)).size, category.projects.length);
   }
   assert.equal((markup.match(/<article\b/g) ?? []).length, 4);
+});
+
+test('matrix renders four data-driven entries with a native online link and three detail buttons', () => {
+  const markup = renderMatrix();
+  checkHTML(markup);
+  assert.equal((markup.match(/class="(?:category-toggle )?matrix-row"/g) ?? []).length, 4);
+  assert.equal((markup.match(/<a\b/g) ?? []).length, 1);
+  assert.equal((markup.match(/<button\b/g) ?? []).length, 3);
+  assert.match(markup, /<a class="matrix-row"[^>]*href="https:\/\/wuhaha55\.github\.io\/tv-health-platform\/"/);
+  const statuses = [...markup.matchAll(/class="matrix-status">([^<]+)<\/span>/g)].map((match) => match[1]);
+  assert.deepEqual(statuses, ['ONLINE', 'QUEUED', 'READY', '3 REPOS']);
+  for (const category of categories) {
+    assert.ok(markup.includes(`class="matrix-number">${category.number}</span>`));
+    assert.ok(markup.includes(`class="matrix-name">${escapeHTML(category.title)}</span>`));
+    if (!category.primaryProjectId) {
+      assert.match(renderMatrix([category]), new RegExp(`data-category="${category.id}" aria-controls="category-details" aria-expanded="false"`));
+    }
+  }
+  const moreRepos = { ...categories[3], projects: [...categories[3].projects, categories[2].projects[0]] };
+  assert.ok(renderMatrix([moreRepos]).includes('4 REPOS'));
+  assert.ok(renderMatrix([{ ...categories[1], projects: [categories[2].projects[0]] }]).includes('READY'));
+});
+
+test('matrix category attributes and labels cannot inject HTML', () => {
+  const payload = `\"><img src=x onerror="alert('matrix')">&`;
+  for (const field of ['id', 'number', 'title']) {
+    const markup = renderMatrix([{ ...categories[1], [field]: payload }]);
+    assert.ok(markup.includes(escapeHTML(payload)), `${field} must be escaped`);
+    assert.ok(!markup.includes(payload));
+    assert.doesNotMatch(markup, /<img\b|onerror="/);
+    checkHTML(markup);
+  }
 });
 
 test('01 links directly to TV Health; source and project list are sibling actions', () => {
@@ -114,6 +146,7 @@ test('zero dependencies, external resource loads, CSS imports, or network calls'
 test('static HTML, generated cards and all detail states have balanced, legal links', () => {
   checkHTML(files['index.html']);
   checkHTML(renderCards());
+  checkHTML(renderMatrix());
   for (const category of categories) {
     const { heading, content } = renderDetails(category);
     checkHTML(heading);
@@ -154,7 +187,7 @@ test('all project display fields and URL attributes are escaped', () => {
   for (const field of ['title', 'description']) {
     const project = { ...categories[0].projects[0], [field]: payload };
     const category = { ...categories[0], projects: [project] };
-    const markup = renderCards([category]) + renderDetails(category).content;
+    const markup = renderCards([category]) + renderMatrix([category]) + renderDetails(category).content;
     assert.ok(markup.includes(encoded));
     assert.ok(!markup.includes(payload));
     checkHTML(markup);
@@ -162,7 +195,7 @@ test('all project display fields and URL attributes are escaped', () => {
   const url = "https://example.com/?x='quoted'&y=1";
   const project = { id: 'test', title: '项目', description: '介绍', url, sourceUrl: url, tags: [payload] };
   const category = { ...categories[0], primaryProjectId: 'test', projects: [project] };
-  const markup = renderCards([category]) + renderDetails(category).content;
+  const markup = renderCards([category]) + renderMatrix([category]) + renderDetails(category).content;
   assert.ok(markup.includes(escapeHTML(safeHref(url))));
   assert.ok(markup.includes(encoded));
   assert.ok(!markup.includes(payload));
@@ -174,7 +207,7 @@ test('untrusted URLs cannot become executable links', () => {
     assert.equal(safeHref(value), '#');
     const project = { ...categories[0].projects[0], url: value, sourceUrl: value };
     const category = { ...categories[0], projects: [project] };
-    const markup = renderCards([category]) + renderDetails(category).content;
+    const markup = renderCards([category]) + renderMatrix([category]) + renderDetails(category).content;
     assert.doesNotMatch(markup, /href="(?:javascript:|data:|http:|\/\/)/);
   }
   assert.equal(safeHref('https://github.com/wuhaha55/archify'), 'https://github.com/wuhaha55/archify');
@@ -198,25 +231,29 @@ class FakeElement {
 function fixture({ saved = null, dark = false, storageThrows = false, reducedMotion = false } = {}) {
   const selectors = Object.fromEntries([
     '#category-grid', '#category-details', '#detail-heading-content', '#detail-content',
-    '#detail-title', '.close-details', '.theme-toggle', 'meta[name="theme-color"]',
+    '#detail-title', '.close-details', '.theme-toggle', 'meta[name="theme-color"]', '#module-matrix',
   ].map((selector) => [selector, new FakeElement()]));
   selectors['#category-details'].hidden = true;
   const toggles = categories.map(({ id }) => new FakeElement({ category: id }));
+  const matrixToggles = categories.slice(1).map(({ id }) => new FakeElement({ category: id }));
   const root = new FakeElement();
   root.documentElement = new FakeElement();
   root.querySelector = (selector) => selectors[selector];
-  root.querySelectorAll = () => toggles;
+  root.querySelectorAll = (selector) => {
+    assert.equal(selector, '.category-toggle');
+    return [...toggles, ...matrixToggles];
+  };
   const preference = new FakeElement();
   preference.matches = dark;
   let stored = saved;
   const environment = {
     localStorage: {
-      getItem() { if (storageThrows) throw new Error('Storage disabled'); return stored; },
+      getItem(key) { assert.equal(key, 'portal-theme'); if (storageThrows) throw new Error('Storage disabled'); return stored; },
       setItem(key, value) { if (storageThrows) throw new Error('Storage disabled'); assert.equal(key, 'portal-theme'); stored = value; },
     },
     matchMedia: (query) => query === '(prefers-color-scheme: dark)' ? preference : { matches: reducedMotion },
   };
-  return { root, selectors, toggles, environment, preference, stored: () => stored };
+  return { root, selectors, toggles, matrixToggles, environment, preference, stored: () => stored };
 }
 
 test('details switch categories, update aria-expanded, close with Escape and restore focus', () => {
@@ -252,6 +289,53 @@ test('details switch categories, update aria-expanded, close with Escape and res
   assert.equal(panel.hidden, true);
 });
 
+test('matrix and catalogue share details, expanded state, scrolling and focus restoration', () => {
+  const { root, environment, selectors, toggles, matrixToggles } = fixture();
+  initializePortal(root, environment);
+  assert.equal(selectors['#category-grid'].innerHTML, renderCards());
+  assert.equal(selectors['#module-matrix'].innerHTML, renderMatrix());
+  const panel = selectors['#category-details'];
+  for (const [index, button] of matrixToggles.entries()) {
+    button.emit('click');
+    const category = categories[index + 1];
+    assert.equal(panel.hidden, false);
+    assert.equal(selectors['#detail-heading-content'].innerHTML, renderDetails(category).heading);
+    assert.equal(selectors['#detail-content'].innerHTML, renderDetails(category).content);
+    assert.deepEqual(panel.scrollOptions, { behavior: 'smooth', block: 'nearest' });
+    assert.deepEqual(selectors['#detail-title'].focusOptions, { preventScroll: true });
+    for (const trigger of [...toggles, ...matrixToggles]) {
+      assert.equal(trigger.attributes['aria-expanded'], String(trigger.dataset.category === category.id));
+    }
+  }
+  // Opening the same category from a second entry transfers the return focus.
+  toggles[3].emit('click');
+  assert.equal(panel.hidden, false);
+  root.emit('keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(panel.hidden, true);
+  assert.deepEqual(toggles[3].focusOptions, { preventScroll: true });
+  for (const trigger of [...toggles, ...matrixToggles]) assert.equal(trigger.attributes['aria-expanded'], 'false');
+  matrixToggles[0].emit('click');
+  selectors['.close-details'].emit('click');
+  assert.equal(matrixToggles[0].focused, true);
+  assert.equal(panel.hidden, true);
+  matrixToggles[1].emit('click');
+  matrixToggles[1].emit('click');
+  assert.equal(panel.hidden, true);
+  assert.equal(matrixToggles[1].focused, true);
+});
+
+test('invalid category controls do not replace an open detail panel', () => {
+  const { root, environment, selectors, toggles, matrixToggles } = fixture();
+  initializePortal(root, environment);
+  toggles[0].emit('click');
+  const content = selectors['#detail-content'].innerHTML;
+  matrixToggles[0].dataset.category = 'unknown';
+  matrixToggles[0].emit('click');
+  assert.equal(selectors['#detail-content'].innerHTML, content);
+  assert.equal(selectors['#category-details'].hidden, false);
+  assert.equal(toggles[0].attributes['aria-expanded'], 'true');
+});
+
 test('theme follows system, persists explicit choices, and exposes accessible state', () => {
   const { root, environment, preference, selectors, stored } = fixture({ dark: true });
   initializeTheme(root, environment);
@@ -259,8 +343,10 @@ test('theme follows system, persists explicit choices, and exposes accessible st
   assert.equal(toggle.hidden, false);
   assert.equal(root.documentElement.dataset.theme, 'dark');
   assert.equal(toggle.attributes['aria-pressed'], 'true');
+  assert.equal(selectors['meta[name="theme-color"]'].attributes.content, '#0b101a');
   preference.emit('change', { matches: false });
   assert.equal(root.documentElement.dataset.theme, 'light');
+  assert.equal(selectors['meta[name="theme-color"]'].attributes.content, '#f7f6f2');
   toggle.emit('click');
   assert.equal(root.documentElement.dataset.theme, 'dark');
   assert.equal(stored(), 'dark');
@@ -270,6 +356,20 @@ test('theme follows system, persists explicit choices, and exposes accessible st
   const restored = fixture({ saved: stored(), dark: false });
   initializeTheme(restored.root, restored.environment);
   assert.equal(restored.root.documentElement.dataset.theme, 'dark');
+});
+
+test('light is the default for a light system and a saved light choice overrides a dark system', () => {
+  for (const options of [{ dark: false }, { dark: true, saved: 'light' }]) {
+    const { root, environment, selectors, preference } = fixture(options);
+    initializeTheme(root, environment);
+    assert.equal(root.documentElement.dataset.theme, 'light');
+    assert.equal(selectors['.theme-toggle'].attributes['aria-pressed'], 'false');
+    assert.equal(selectors['.theme-toggle'].attributes['aria-label'], '切换为深色外观');
+    if (options.saved) {
+      preference.emit('change', { matches: true });
+      assert.equal(root.documentElement.dataset.theme, 'light');
+    }
+  }
 });
 
 test('invalid or unavailable storage does not break theme controls', () => {
@@ -293,4 +393,116 @@ test('HTML includes Chinese language, viewport, no-script fallback, and guarded 
   runStartup({ getItem: () => 'light' }, { documentElement: element });
   assert.equal(element.dataset.theme, 'light');
   assert.doesNotThrow(() => runStartup({ getItem() { throw new Error('Unavailable'); } }, { documentElement: element }));
+});
+
+// Inspect the active CSS declarations at representative widths without a browser.
+// Actual rendered geometry and visual QA are intentionally left to the controller.
+function cssAt(selector, width, { reducedMotion = false, dark = false } = {}) {
+  const result = {};
+  function visit(source) {
+    let cursor = 0;
+    while (cursor < source.length) {
+      const start = source.indexOf('{', cursor);
+      if (start === -1) break;
+      const header = source.slice(cursor, start).trim();
+      let end = start + 1;
+      let depth = 1;
+      while (end < source.length && depth) {
+        if (source[end] === '{') depth++;
+        if (source[end] === '}') depth--;
+        end++;
+      }
+      assert.equal(depth, 0, 'CSS blocks must be balanced');
+      const body = source.slice(start + 1, end - 1);
+      if (header.startsWith('@media')) {
+        const minimum = header.match(/min-width:\s*(\d+)px/);
+        const maximum = header.match(/max-width:\s*(\d+)px/);
+        const matches = (!minimum || width >= Number(minimum[1])) && (!maximum || width <= Number(maximum[1]))
+          && (!header.includes('prefers-reduced-motion') || reducedMotion)
+          && (!header.includes('prefers-color-scheme') || dark)
+          && !header.includes('hover: hover');
+        if (matches) visit(body);
+      } else if (!header.startsWith('@') && header.split(',').map((part) => part.trim()).includes(selector)) {
+        for (const declaration of body.split(';')) {
+          const colon = declaration.indexOf(':');
+          if (colon !== -1) result[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim();
+        }
+      }
+      cursor = end;
+    }
+  }
+  visit(files['style.css'].replace(/\/\*[\s\S]*?\*\//g, ''));
+  return result;
+}
+
+test('responsive sizing constrains desktop, tablet and mobile columns without hiding page overflow', () => {
+  assert.equal(cssAt('*', 1280)['box-sizing'], 'border-box');
+  for (const width of [320, 375, 540, 541, 760, 768, 1079, 1080, 1280, 1920]) {
+    const columns = width >= 1080 ? 'repeat(4, minmax(0, 1fr))'
+      : width > 540 ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)';
+    assert.equal(cssAt('.category-grid', width)['grid-template-columns'], columns, `grid at ${width}px`);
+    assert.equal(cssAt('.card', width)['min-width'], '0');
+    assert.equal(cssAt('.matrix-row', width)['min-width'], '0');
+    assert.equal(cssAt('.matrix-row', width).width, '100%');
+    const shell = cssAt('.page-shell', width).width;
+    assert.equal(shell, width <= 760 ? 'calc(100% - 40px)' : 'min(1240px, calc(100% - 64px))');
+    const hero = cssAt('.hero-inner', width);
+    assert.equal(hero['grid-template-columns'], width <= 760 ? 'minmax(0, 1fr)' : 'minmax(0, 1.12fr) minmax(0, 1fr)');
+    if (width <= 760) {
+      assert.equal(cssAt('.system-board', width).transform, 'rotate(0deg)');
+      assert.equal(cssAt('.header-inner', width)['flex-wrap'], 'wrap');
+      assert.equal(cssAt('.sector-sticker', width).right, '6px');
+    }
+  }
+  assert.match(cssAt('.matrix-row', 320)['grid-template-columns'], /minmax\(0, 1fr\)/);
+  assert.equal(cssAt('.project-item', 375)['flex-direction'], 'column');
+  assert.equal(cssAt('button', 375)['overflow-wrap'], 'anywhere');
+  for (const selector of ['html', 'body']) {
+    const styles = cssAt(selector, 375);
+    assert.ok(!styles.overflow && !styles['overflow-x'], 'Do not mask global layout problems');
+  }
+  assert.doesNotMatch(files['style.css'], /\b(?:min-)?width:\s*100vw/);
+});
+
+test('ticker overflow is contained locally and reduced motion disables animation and smooth scrolling', () => {
+  for (const width of [320, 768, 1280]) {
+    assert.equal(cssAt('.ticker', width).overflow, 'hidden');
+    assert.equal(cssAt('.ticker', width).width, '100%');
+    assert.match(cssAt('.ticker-track', width).animation, /ticker-scroll/);
+    const options = { reducedMotion: true };
+    assert.equal(cssAt('.ticker-track', width, options).animation, 'none');
+    assert.equal(cssAt('html', width, options)['scroll-behavior'], 'auto');
+    assert.equal(cssAt('.card', width, options).transition, 'none');
+  }
+});
+
+test('engineering palette, hard edges and dark system fallback follow the design contract', () => {
+  const light = cssAt(':root', 1280);
+  for (const [token, color] of Object.entries({ '--paper': '#f7f6f2', '--hero': '#f7dc3c', '--edge': '#111318', '--purple': '#cbb8ff', '--lime': '#c4f568', '--orange': '#ff9369', '--cyan': '#8ce3ff' })) {
+    assert.equal(light[token], color);
+  }
+  const dark = cssAt(':root[data-theme="dark"]', 1280);
+  assert.equal(dark['--paper'], '#0b101a');
+  assert.equal(dark['--edge'], '#8ce3ff');
+  assert.equal(dark['--shadow'], '#f7dc3c');
+  assert.equal(cssAt(':root:not([data-theme="light"])', 1280, { dark: true })['--paper'], '#0b101a');
+  assert.equal(cssAt('.hero', 1280)['background-size'], '24px 24px');
+  assert.equal(cssAt('.card', 1280).border, '2px solid var(--edge)');
+  assert.equal(cssAt('.card', 1280)['box-shadow'], '4px 4px 0 var(--shadow)');
+  assert.equal(cssAt('.headline-highlight', 1280).transform, 'rotate(-1.5deg)');
+  assert.equal(cssAt('.system-board', 1280).transform, 'rotate(1.2deg)');
+  assert.equal(cssAt('.card-icon', 1280).width, '44px');
+  assert.equal(cssAt('.card-icon', 1280).height, '44px');
+});
+
+test('static navigation and hero CTAs lead to the real project and details follow the category grid', () => {
+  const html = files['index.html'];
+  assert.match(html, /href="#categories">工程目录<\/a>/);
+  assert.match(html, /href="#system-board">系统看板<\/a>/);
+  for (const className of ['button header-cta', 'button button-primary']) {
+    assert.ok(html.includes(`class="${className}" href="${categories[0].projects[0].url}"`));
+  }
+  assert.match(html, /id="category-grid"><\/div>\s*<section[^>]*id="category-details"/);
+  assert.match(html, /id="module-matrix"[^>]*role="group"/);
+  assert.match(html, /role="meter"[^>]*aria-valuenow="100"/);
 });

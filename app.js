@@ -41,21 +41,39 @@ export function renderCards(items = categories) {
   return items.map((category) => {
     const primary = category.projects.find((project) => project.id === category.primaryProjectId);
     const content = `
-      <span class="card-top"><span class="card-number">${escapeHTML(category.number)}</span><span class="card-icon">${icon(category.icon)}</span></span>
-      <span class="card-titles"><span class="card-title">${escapeHTML(category.title)}</span><span class="card-subtitle" lang="en">${escapeHTML(category.subtitle)}</span></span>
-      <span class="card-description">${escapeHTML(primary ? `${primary.title} · ${primary.description}` : category.description)}</span>
+      <span class="card-top"><span class="card-icon">${icon(category.icon)}</span><span class="card-number">${escapeHTML(category.number)}</span></span>
+      <h3 class="card-title">${escapeHTML(category.title)}</h3><span class="card-subtitle" lang="en">${escapeHTML(category.subtitle)}</span>
+      <p class="card-description">${escapeHTML(category.description)}</p>
       ${tagsMarkup(category.tags)}
-      <span class="card-bottom"><span class="card-status${primary ? ' is-live' : ''}">${primary ? '<span class="status-dot" aria-hidden="true"></span>' : ''}${escapeHTML(category.status)}</span><span class="card-action">${escapeHTML(category.action)}</span></span>`;
+      <span class="card-status${primary ? ' is-live' : ''}"><span class="status-dot" aria-hidden="true"></span>${escapeHTML(category.status)}</span>`;
+    const label = `${escapeHTML(category.number)} · ${escapeHTML(category.title)}`;
     if (primary) {
-      return `<article class="card is-primary-link" aria-label="${escapeHTML(category.number)} · ${escapeHTML(category.title)}">
-        <a class="card-main-link" href="${escapeHTML(safeHref(primary.url))}">${content}</a>
+      return `<article class="card is-primary-link" data-sector="${escapeHTML(category.id)}" aria-label="${label}">
+        <a class="card-main-link" href="${escapeHTML(safeHref(primary.url))}">${content}<span class="card-action">${escapeHTML(category.action)} <span aria-hidden="true">↗</span></span></a>
         <div class="card-secondary-actions">
           <button class="category-toggle secondary-button" type="button" ${toggleAttributes(category)} aria-label="查看${escapeHTML(category.title)}全部项目">全部项目</button>
           ${primary.sourceUrl ? `<a class="source-link" href="${escapeHTML(safeHref(primary.sourceUrl))}" target="_blank" rel="noopener noreferrer">查看源码</a>` : ''}
         </div>
       </article>`;
     }
-    return `<article class="card"><button class="category-toggle card-button" type="button" ${toggleAttributes(category)}>${content}</button></article>`;
+    return `<article class="card" data-sector="${escapeHTML(category.id)}" aria-label="${label}">
+      <div class="card-body">${content}</div>
+      <div class="card-secondary-actions"><button class="category-toggle card-button" type="button" ${toggleAttributes(category)} aria-label="展开${escapeHTML(category.title)}详情">${escapeHTML(category.action)} <span aria-hidden="true">↗</span></button></div>
+    </article>`;
+  }).join('');
+}
+
+/** Native links navigate; buttons share the catalogue's detail controller. */
+export function renderMatrix(items = categories) {
+  return items.map((category) => {
+    const primary = category.projects.find((project) => project.id === category.primaryProjectId);
+    const status = primary ? 'ONLINE' : category.projects.length === 0 ? 'QUEUED'
+      : category.id === 'other' ? `${category.projects.length} REPOS` : 'READY';
+    const content = `<span class="matrix-number">${escapeHTML(category.number)}</span><span class="matrix-name">${escapeHTML(category.title)}</span><span class="matrix-status">${escapeHTML(status)}</span><span class="matrix-arrow" aria-hidden="true">↗</span>`;
+    const attributes = `data-sector="${escapeHTML(category.id)}"`;
+    return primary
+      ? `<a class="matrix-row" ${attributes} href="${escapeHTML(safeHref(primary.url))}">${content}</a>`
+      : `<button class="category-toggle matrix-row" type="button" ${attributes} ${toggleAttributes(category)}>${content}</button>`;
   }).join('');
 }
 
@@ -82,7 +100,7 @@ export function initializeTheme(root, environment) {
     toggle.setAttribute('aria-pressed', String(theme === 'dark'));
     toggle.setAttribute('aria-label', theme === 'dark' ? '切换为浅色外观' : '切换为深色外观');
     toggle.title = theme === 'dark' ? '切换为浅色外观' : '切换为深色外观';
-    root.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101923' : '#f4f6f8');
+    root.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b101a' : '#f7f6f2');
   }
   applyTheme(explicitTheme ?? (preference.matches ? 'dark' : 'light'));
   toggle.hidden = false;
@@ -99,14 +117,22 @@ export function initializeTheme(root, environment) {
 export function initializePortal(root, environment) {
   const grid = root.querySelector('#category-grid');
   grid.innerHTML = renderCards();
+  const matrix = root.querySelector('#module-matrix');
+  if (matrix) matrix.innerHTML = renderMatrix();
   const panel = root.querySelector('#category-details');
   const toggles = [...root.querySelectorAll('.category-toggle')];
   let activeButton = null;
 
+  function updateExpanded(categoryId = null) {
+    toggles.forEach((button) => {
+      button.setAttribute('aria-expanded', String(button.dataset.category === categoryId));
+    });
+  }
+
   function closeDetails() {
     if (panel.hidden) return;
     panel.hidden = true;
-    activeButton?.setAttribute('aria-expanded', 'false');
+    updateExpanded();
     activeButton?.focus({ preventScroll: true });
     activeButton = null;
   }
@@ -122,9 +148,8 @@ export function initializePortal(root, environment) {
       const details = renderDetails(category);
       root.querySelector('#detail-heading-content').innerHTML = details.heading;
       root.querySelector('#detail-content').innerHTML = details.content;
-      activeButton?.setAttribute('aria-expanded', 'false');
       activeButton = button;
-      button.setAttribute('aria-expanded', 'true');
+      updateExpanded(category.id);
       panel.hidden = false;
       root.querySelector('#detail-title').focus({ preventScroll: true });
       panel.scrollIntoView({ behavior: environment.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' });
