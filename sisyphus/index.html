@@ -5,14 +5,20 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>西西弗斯的书架 · 加缪文学互动小说</title>
-    <script type="module" crossorigin src="./assets/index-CwG93L-5.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Di9R7_Qc.css">
+    <style>
+      .opening-meter{width:min(70vw,360px);margin:0 auto 16px;color:#dfc99f;font:13px/1.7 system-ui;font-variant-numeric:tabular-nums}
+      .opening-meter progress{display:block;width:100%;height:5px;margin:0 auto 8px;accent-color:#dfc99f}
+      @media(prefers-reduced-motion:reduce){.opening-meter progress:indeterminate{visibility:hidden}}
+    </style>
+    <script type="module" crossorigin src="./assets/index-DswPRv5J.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Bitfi-O_.css">
   </head>
   <body>
     <video id="opening-source" hidden playsinline webkit-playsinline preload="auto" disablepictureinpicture aria-label="荒诞世界开场短片" src="./Absurd.mp4"></video>
     <div id="app"><div style="position:fixed;inset:0;background:#10100f;color:#fffaf0;display:grid;place-content:center;text-align:center">
       <strong style="letter-spacing:.12em;font-size:clamp(20px,5vw,52px)">THE ABSURD WORLD</strong>
       <p role="status">正在加载开场影片…</p>
+      <div class="opening-meter"><progress max="100" aria-label="影片缓冲"></progress>正在连接…</div>
     </div></div>
   </body>
 </html>
