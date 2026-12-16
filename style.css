@@ -87,6 +87,7 @@ h1 { margin-block: 22px 24px; font-size: clamp(34px, 4.15vw, 58px); line-height:
 .hero-description { color: var(--ink); font-size: 15px; line-height: 1.8; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 24px; padding-bottom: 4px; }
 .button-secondary { background: var(--surface); color: var(--ink); }
+.button-game { background: var(--lime); }
 .mascot-badge { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 470px; min-width: 0; padding: 4px 6px 8px 3px; }
 .mascot-dev { --mascot-color: var(--purple); --mascot-tilt: -3deg; margin-top: 18px; }
 .mascot-ros { --mascot-color: var(--lime); --mascot-tilt: 2.5deg; flex: 0 1 430px; }

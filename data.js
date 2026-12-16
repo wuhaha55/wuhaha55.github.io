@@ -25,6 +25,13 @@ export const categories = [
         sourceUrl: 'https://github.com/wuhaha55/tv-health-platform',
         tags: ['Android TV', '运行健康分析'],
       },
+      {
+        id: 'sisyphus',
+        title: '西西弗斯的书架',
+        description: '一部取材于加缪作品的互动小说。选一个角色，用自己的话回应故事，也可以保持沉默。',
+        url: 'https://wuhaha55.github.io/sisyphus/',
+        tags: ['互动小说', '网页游戏'],
+      },
     ],
   },
   {
